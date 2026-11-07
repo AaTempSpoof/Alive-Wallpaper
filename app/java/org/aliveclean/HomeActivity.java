@@ -47,8 +47,7 @@ public final class HomeActivity extends Activity {
             carousel=ui.carousel(index->cards.get(index),cards.size(),dp(CARD_WIDTH_DP+CARD_GAP_DP),this::updatePreviews,this::onCardSelected);
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,dp(CARD_HEIGHT_DP),Gravity.CENTER);host.addView(carousel,lp);
         }catch(Exception|LinkageError error){
-            android.util.Log.e("AliveClean","Original OnePlus carousel failed",error);
-            TextView message=new TextView(this);message.setText("一加原版轮播加载失败，请保留日志重试");message.setTextColor(Color.WHITE);message.setGravity(Gravity.CENTER);host.addView(message,new FrameLayout.LayoutParams(-1,-1));
+            android.util.Log.w("AliveClean","OnePlus carousel unavailable, home page still usable",error);
         }
         styleTitle=new TextView(this);styleTitle.setTextColor(0xffd7dce5);styleTitle.setTextSize(18);styleTitle.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);styleTitle.setGravity(Gravity.CENTER);styleTitle.setSingleLine(true);
         LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-1,dp(26));titleLp.setMargins(dp(20),dp(6),dp(20),0);
@@ -197,6 +196,17 @@ public final class HomeActivity extends Activity {
     }
     private Button wallpaperButton(String text,int target){Button button=new Button(this);button.setText(text);button.setAllCaps(false);button.setTextColor(Color.WHITE);button.setTextSize(14);GradientDrawable bg=new GradientDrawable();bg.setColor(0xff343a46);bg.setCornerRadius(dp(20));button.setBackground(bg);button.setOnClickListener(v->pickWallpaper(target));return button;}
     private void setPreviewMode(int mode){previewMode=Math.max(0,Math.min(2,mode));previews.get(selectedCard).setPreviewMode(previewMode);updateTabs();}
+    private ComponentName getWallpaperComponent(){
+        if(selectedCard>=0&&selectedCard<=5){
+            try{
+                XiaomiPacks.Pack p=XiaomiPacks.all(this).get(selectedCard);
+                return ComponentName.unflattenFromString(p.component());
+            }catch(Exception e){
+                android.util.Log.w("AliveClean","Xiaomi component unavailable, using CleanWallpaper",e);
+            }
+        }
+        return new ComponentName(this,CleanWallpaper.class);
+    }
     private void applySelectedStyle(){
         SharedPreferences applied=getSharedPreferences(SceneOptions.APPLIED,0),draft=getSharedPreferences(SceneOptions.DRAFT,0);
         new SceneOptions(applied).save(draft);
@@ -209,7 +219,8 @@ public final class HomeActivity extends Activity {
             RootBridge.applyWallpaperComponent(this);
             WallpaperManager manager=WallpaperManager.getInstance(this);
             WallpaperInfo info=manager.getWallpaperInfo();
-            return info!=null&&new ComponentName(this,CleanWallpaper.class).equals(info.getComponent());
+            ComponentName expected=getWallpaperComponent();
+            return info!=null&&expected.equals(info.getComponent());
         }catch(Exception error){
             android.util.Log.w("AliveClean","Direct wallpaper apply failed",error);
             return false;
@@ -221,7 +232,7 @@ public final class HomeActivity extends Activity {
             previousWallpaperId=manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM);
             previousLockId=manager.getWallpaperId(WallpaperManager.FLAG_LOCK);
             awaitingWallpaperApply=true;
-            pickerResultReliable=WallpaperPicker.open(this,new ComponentName(this,CleanWallpaper.class),20);
+            pickerResultReliable=WallpaperPicker.open(this,getWallpaperComponent(),20);
         }catch(RuntimeException error){
             awaitingWallpaperApply=false;
             android.util.Log.w("AliveClean","Wallpaper picker unavailable, trying direct apply",error);
