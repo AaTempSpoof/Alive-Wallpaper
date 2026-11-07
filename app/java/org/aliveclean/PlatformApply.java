@@ -17,7 +17,8 @@ public final class PlatformApply {
         System.out.println("ALIVE_ADAPTER_STARTED");
         try{
             if(Process.myUid()!=1000)throw new SecurityException("Platform adapter requires the system UID");
-            if(args.length!=1||(!"local-aod".equals(args[0])&&!"panoramic-aod".equals(args[0])&&!"clock-startup".equals(args[0])&&!"motion-permission".equals(args[0])&&!"set-wallpaper".equals(args[0])))throw new IllegalArgumentException("Unsupported operation");
+            if(args.length<1||(!"local-aod".equals(args[0])&&!"panoramic-aod".equals(args[0])&&!"clock-startup".equals(args[0])&&!"motion-permission".equals(args[0])&&!"set-wallpaper".equals(args[0])))throw new IllegalArgumentException("Unsupported operation");
+            if("set-wallpaper".equals(args[0])&&(args.length!=3||!"org.aliveclean".equals(args[1])))throw new IllegalArgumentException("Unsupported wallpaper component");
             if(android.os.Build.VERSION.SDK_INT<31)throw new UnsupportedOperationException("Local AOD adapter requires Android 12 or later");
             if("clock-startup".equals(args[0])){
                 stage="clock-startup";
@@ -39,7 +40,7 @@ public final class PlatformApply {
                 stage="set-wallpaper";
                 if(android.os.Build.VERSION.SDK_INT<34)throw new UnsupportedOperationException("一键应用壁纸需要 Android 14 或更高版本");
                 WallpaperManager wm=WallpaperManager.getInstance(context);
-                ComponentName target=new ComponentName("org.aliveclean","org.aliveclean.CleanWallpaper");
+                ComponentName target=new ComponentName(args.length>1?args[1]:"org.aliveclean",args.length>2?args[2]:"org.aliveclean.CleanWallpaper");
                 boolean lockApplied=false;
                 // Break the home/lock pairing first, otherwise ColorOS rectifies
                 // a home-only set back to "both" and rejects the lock half because
@@ -53,8 +54,14 @@ public final class PlatformApply {
                     java.lang.reflect.Method home=WallpaperManager.class.getDeclaredMethod("setWallpaperComponent",ComponentName.class);
                     home.invoke(wm,target);
                 }catch(NoSuchMethodException hidden){
-                    java.lang.reflect.Method withFlags=WallpaperManager.class.getDeclaredMethod("setWallpaperComponentWithFlags",ComponentName.class,int.class);
-                    withFlags.invoke(wm,target,WallpaperManager.FLAG_SYSTEM);
+                    try{
+                        java.lang.reflect.Method withFlags=WallpaperManager.class.getDeclaredMethod("setWallpaperComponentWithFlags",ComponentName.class,int.class);
+                        withFlags.invoke(wm,target,WallpaperManager.FLAG_SYSTEM);
+                    }catch(Throwable flagsFailure){/* verified below */}
+                }catch(Throwable setFailure){
+                    // HyperOS throws after the binder transaction when it cannot
+                    // reach its own wallpaper controller from a non-app caller.
+                    // Verification below decides whether the set actually landed.
                 }
                 try{
                     java.lang.reflect.Method lock=WallpaperManager.class.getDeclaredMethod("setWallpaperComponentWithFlags",ComponentName.class,int.class);

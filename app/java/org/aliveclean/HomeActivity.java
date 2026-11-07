@@ -35,6 +35,7 @@ public final class HomeActivity extends Activity {
     private boolean awaitingWallpaperApply,pickerResultReliable;
     private int previousWallpaperId,previousLockId;
     private String pendingStyleName;
+    private Exception lastApplyError;
     private View carousel;private TextView styleTitle;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
@@ -47,7 +48,10 @@ public final class HomeActivity extends Activity {
             carousel=ui.carousel(index->cards.get(index),cards.size(),dp(CARD_WIDTH_DP+CARD_GAP_DP),this::updatePreviews,this::onCardSelected);
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,dp(CARD_HEIGHT_DP),Gravity.CENTER);host.addView(carousel,lp);
         }catch(Exception|LinkageError error){
-            android.util.Log.w("AliveClean","OnePlus carousel unavailable, home page still usable",error);
+            android.util.Log.w("AliveClean","OnePlus carousel unavailable, using standard carousel",error);
+            carousel=OnePlusUi.createFallbackCarousel(this,index->cards.get(index),cards.size(),dp(CARD_WIDTH_DP+CARD_GAP_DP),this::updatePreviews,this::onCardSelected);
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,dp(CARD_HEIGHT_DP),Gravity.CENTER);
+            host.addView(carousel,lp);
         }
         styleTitle=new TextView(this);styleTitle.setTextColor(0xffd7dce5);styleTitle.setTextSize(18);styleTitle.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);styleTitle.setGravity(Gravity.CENTER);styleTitle.setSingleLine(true);
         LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-1,dp(26));titleLp.setMargins(dp(20),dp(6),dp(20),0);
@@ -197,14 +201,6 @@ public final class HomeActivity extends Activity {
     private Button wallpaperButton(String text,int target){Button button=new Button(this);button.setText(text);button.setAllCaps(false);button.setTextColor(Color.WHITE);button.setTextSize(14);GradientDrawable bg=new GradientDrawable();bg.setColor(0xff343a46);bg.setCornerRadius(dp(20));button.setBackground(bg);button.setOnClickListener(v->pickWallpaper(target));return button;}
     private void setPreviewMode(int mode){previewMode=Math.max(0,Math.min(2,mode));previews.get(selectedCard).setPreviewMode(previewMode);updateTabs();}
     private ComponentName getWallpaperComponent(){
-        if(selectedCard>=0&&selectedCard<=5){
-            try{
-                XiaomiPacks.Pack p=XiaomiPacks.all(this).get(selectedCard);
-                return ComponentName.unflattenFromString(p.component());
-            }catch(Exception e){
-                android.util.Log.w("AliveClean","Xiaomi component unavailable, using CleanWallpaper",e);
-            }
-        }
         return new ComponentName(this,CleanWallpaper.class);
     }
     private void applySelectedStyle(){
@@ -212,19 +208,45 @@ public final class HomeActivity extends Activity {
         new SceneOptions(applied).save(draft);
         pendingStyleName=NAMES[selectedCard];
         draft.edit().putInt("aod",STYLES[selectedCard]).putInt("cosmic",0).putInt("lock",0).putInt("home",6).apply();
-        openWallpaperPicker();
+        // Root direct set keeps the component bound. The OEM picker on HyperOS
+        // clears the live wallpaper and reports SET_LIVE_TO_CLEAR, so only use
+        // it when the direct path is unavailable.
+        applyDirectlyOrReport();
     }
     private boolean applyDirectly(){
         try{
-            RootBridge.applyWallpaperComponent(this);
+            ComponentName target=getWallpaperComponent();
+            RootBridge.applyWallpaperComponent(this,target);
             WallpaperManager manager=WallpaperManager.getInstance(this);
             WallpaperInfo info=manager.getWallpaperInfo();
-            ComponentName expected=getWallpaperComponent();
-            return info!=null&&expected.equals(info.getComponent());
+            return info!=null&&target.equals(info.getComponent());
         }catch(Exception error){
+            lastApplyError=error;
             android.util.Log.w("AliveClean","Direct wallpaper apply failed",error);
             return false;
         }
+    }
+    private boolean rootDenied(){
+        Throwable error=lastApplyError;
+        for(int depth=0;error!=null&&depth<6;depth++,error=error.getCause()){
+            String message=error.getMessage();
+            if(error instanceof java.io.IOException&&message!=null
+                    &&(message.contains("Permission denied")||message.contains("error=13")))return true;
+        }
+        return false;
+    }
+    /** KernelSU grants root per app, so send the user straight to the switch. */
+    private void requestRoot(){
+        for(String pkg:new String[]{"me.weishu.kernelsu","com.topjohnwu.magisk"}){
+            android.content.Intent launch=getPackageManager().getLaunchIntentForPackage(pkg);
+            if(launch!=null){
+                launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                try{startActivity(launch);}catch(RuntimeException ignored){continue;}
+                Toast.makeText(this,"请在 KernelSU 中允许 OpenAlive 使用 Root，然后返回重试",Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+        Toast.makeText(this,"未获得 Root 授权，请打开 KernelSU 允许 OpenAlive 后重试",Toast.LENGTH_LONG).show();
     }
     private void openWallpaperPicker(){
         try{
@@ -234,18 +256,23 @@ public final class HomeActivity extends Activity {
             awaitingWallpaperApply=true;
             pickerResultReliable=WallpaperPicker.open(this,getWallpaperComponent(),20);
         }catch(RuntimeException error){
+            // Root direct apply already failed; do not bounce back to it.
             awaitingWallpaperApply=false;
-            android.util.Log.w("AliveClean","Wallpaper picker unavailable, trying direct apply",error);
-            applyDirectlyOrReport();
+            android.util.Log.w("AliveClean","Wallpaper picker unavailable",error);
+            Toast.makeText(this,"系统未切换到此壁纸，应用没有成功",Toast.LENGTH_LONG).show();
         }
     }
     private void applyDirectlyOrReport(){
-        if(applyDirectly())commitSelectedStyle();
-        else Toast.makeText(this,"系统未切换到此壁纸，应用没有成功",Toast.LENGTH_LONG).show();
+        if(applyDirectly()){commitSelectedStyle();return;}
+        // Never fall back to the OEM picker here: HyperOS clears the live
+        // wallpaper on that path (SET_LIVE_TO_CLEAR), which silently removes
+        // the wallpaper the user already had.
+        if(rootDenied()){requestRoot();return;}
+        Toast.makeText(this,"壁纸应用失败："+lastApplyError,Toast.LENGTH_LONG).show();
     }
     private void verifyPickerOrFallback(final int result){
         final WallpaperManager manager=WallpaperManager.getInstance(this);
-        if(WallpaperPicker.applied(manager,new ComponentName(this,CleanWallpaper.class),result,pickerResultReliable,previousWallpaperId,previousLockId)){
+        if(WallpaperPicker.applied(manager,getWallpaperComponent(),result,pickerResultReliable,previousWallpaperId,previousLockId)){
             commitSelectedStyle();
             return;
         }
@@ -257,7 +284,7 @@ public final class HomeActivity extends Activity {
         // has exposed the new component. Recheck once before using the root fallback.
         new android.os.Handler(getMainLooper()).postDelayed(()->{
             if(isFinishing()||isDestroyed())return;
-            if(WallpaperPicker.applied(manager,new ComponentName(this,CleanWallpaper.class),result,pickerResultReliable,previousWallpaperId,previousLockId))
+            if(WallpaperPicker.applied(manager,getWallpaperComponent(),result,pickerResultReliable,previousWallpaperId,previousLockId))
                 commitSelectedStyle();
             else applyDirectlyOrReport();
         },900);

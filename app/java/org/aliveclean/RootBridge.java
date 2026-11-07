@@ -1,6 +1,7 @@
 package org.aliveclean;
 
 import android.content.Context;
+import android.content.ComponentName;
 import java.io.*;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
@@ -44,10 +45,11 @@ final class RootBridge {
             throw new IOException("ColorOS clock startup setup failed: "+result.trim());
     }
 
-    static void applyWallpaperComponent(Context context)throws Exception {
+    static void applyWallpaperComponent(Context context,ComponentName target)throws Exception {
         if(android.os.Process.myUid()/100000!=0)throw new IOException("一键应用壁纸仅支持主用户");
         String command="CLASSPATH="+quote(context.getApplicationInfo().sourceDir)
-                +" /system/bin/app_process /system/bin org.aliveclean.PlatformApply set-wallpaper";
+                +" /system/bin/app_process /system/bin org.aliveclean.PlatformApply set-wallpaper "
+                +quote(target.getPackageName())+" "+quote(target.getClassName());
         Process process=new ProcessBuilder("su","1000","-c",command).redirectErrorStream(true).start();
         StringBuilder output=new StringBuilder();
         Thread reader=new Thread(()->{

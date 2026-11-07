@@ -46,7 +46,12 @@ final class OnePlusUi extends ContextWrapper {
                 if (part.exists()) part.delete();
             }
         }
-        loader = new DexClassLoader(apk.getPath(), base.getCodeCacheDir().getPath(), null, Context.class.getClassLoader());
+        // The bundled UI references ColorOS wrapper classes. Chain the loaders
+        // as UI APK -> this APK -> boot so the wrappers resolve here instead of
+        // failing the whole carousel on non-Oplus devices.
+        ClassLoader appLoader = new DexClassLoader(base.getApplicationInfo().sourceDir,
+                base.getCodeCacheDir().getPath(), null, Context.class.getClassLoader());
+        loader = new DexClassLoader(apk.getPath(), base.getCodeCacheDir().getPath(), null, appLoader);
         bridge = new DexClassLoader(base.getApplicationInfo().sourceDir, base.getCodeCacheDir().getPath(), null, loader);
         ApplicationInfo info = new ApplicationInfo();
         info.packageName = "com.oplus.wallpapers";
@@ -70,21 +75,25 @@ final class OnePlusUi extends ContextWrapper {
                 String msg = cause.getMessage();
                 if (msg != null && (msg.contains("oplus") || msg.contains("Oplus") || msg.contains("OPLUS") || msg.contains("SystemProperties"))) {
                     android.util.Log.w("AliveClean", "OnePlus carousel unavailable on this device, using fallback", cause);
-                    return createFallbackCarousel(cards, count, spacing, changed, settled);
+                    return createFallbackCarousel(getBaseContext(), cards, count, spacing, changed, settled);
                 }
             }
             throw e;
         }
     }
 
-    private View createFallbackCarousel(IntFunction<View> cards, int count, int spacing, Runnable changed, IntConsumer settled) {
-        HorizontalScrollView scrollView = new HorizontalScrollView(getBaseContext());
+    static View createFallbackCarousel(Context context, IntFunction<View> cards, int count, int spacing, Runnable changed, IntConsumer settled) {
+        HorizontalScrollView scrollView = new HorizontalScrollView(context);
         scrollView.setHorizontalScrollBarEnabled(false);
         scrollView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scrollView.setFillViewport(true);
         scrollView.setSmoothScrollingEnabled(true);
+        // The original carousel draws neighbours smaller and dimmer; the
+        // fallback keeps that cue so the selected card stays obvious.
+        scrollView.setClipChildren(false);
+        scrollView.setClipToPadding(false);
 
-        LinearLayout container = new LinearLayout(getBaseContext());
+        LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.HORIZONTAL);
         container.setGravity(android.view.Gravity.CENTER_VERTICAL);
         int padding = spacing / 2;
@@ -97,7 +106,7 @@ final class OnePlusUi extends ContextWrapper {
             View card = cards.apply(i);
             ViewGroup old = (ViewGroup) card.getParent();
             if (old != null) old.removeView(card);
-            FrameLayout shell = new FrameLayout(getBaseContext());
+            FrameLayout shell = new FrameLayout(context);
             shell.setLayoutParams(new LinearLayout.LayoutParams(card.getLayoutParams().width, card.getLayoutParams().height));
             shell.addView(card);
             container.addView(shell);
@@ -106,8 +115,11 @@ final class OnePlusUi extends ContextWrapper {
 
         scrollView.addView(container);
 
+        Runnable rescale = () -> applyCarouselScale(scrollView, cardViews, spacing);
+
         scrollView.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
             changed.run();
+            rescale.run();
             int center = v.getWidth() / 2 + scrollX;
             int nearest = -1;
             int distance = Integer.MAX_VALUE;
@@ -125,9 +137,35 @@ final class OnePlusUi extends ContextWrapper {
             }
         });
 
+        // Bounce back to the nearest card once the finger leaves the screen,
+        // matching the original carousel's snap.
+        scrollView.setOnTouchListener(new View.OnTouchListener() {
+            private float downX;
+            private boolean dragging;
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getX();
+                        dragging = false;
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (Math.abs(event.getX() - downX) > 8f) dragging = true;
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (dragging) v.post(() -> snapToNearest(scrollView, cardViews));
+                        break;
+                }
+                return false;
+            }
+        });
+
         container.post(() -> {
             changed.run();
-            int center = scrollView.getWidth() / 2;
+            // Start with the first card centred instead of at scrollX=0, which
+            // leaves it pinned to the right of the viewport.
+            centreOn(scrollView, cardViews[0], false);
+            int center = scrollView.getWidth() / 2 + scrollView.getScrollX();
             int nearest = -1;
             int distance = Integer.MAX_VALUE;
             for (int i = 0; i < cardViews.length; i++) {
@@ -142,9 +180,58 @@ final class OnePlusUi extends ContextWrapper {
             if (nearest >= 0 && distance <= spacing / 2) {
                 settled.accept(nearest);
             }
+            rescale.run();
         });
 
         return scrollView;
+    }
+
+    /** Smoothly centre the card closest to the viewport middle. */
+    private static void snapToNearest(HorizontalScrollView scrollView, View[] cardViews) {
+        int width = scrollView.getWidth();
+        if (width <= 0) return;
+        int center = width / 2 + scrollView.getScrollX();
+        View nearest = null;
+        int distance = Integer.MAX_VALUE;
+        for (View card : cardViews) {
+            int cardCenter = (card.getLeft() + card.getRight()) / 2;
+            int current = Math.abs(cardCenter - center);
+            if (current < distance) {
+                distance = current;
+                nearest = card;
+            }
+        }
+        if (nearest == null) return;
+        centreOn(scrollView, nearest, true);
+    }
+
+    /** Scroll so the given card sits in the middle of the viewport. */
+    private static void centreOn(HorizontalScrollView scrollView, View card, boolean animate) {
+        int width = scrollView.getWidth();
+        if (width <= 0 || card == null) return;
+        int target = (card.getLeft() + card.getRight()) / 2 - width / 2;
+        target = Math.max(0, target);
+        if (animate) scrollView.smoothScrollTo(target, 0);
+        else scrollView.scrollTo(target, 0);
+    }
+
+    /** Scale and dim each card by its distance from the viewport centre. */
+    private static void applyCarouselScale(View scrollView, View[] cardViews, int spacing) {
+        int width = scrollView.getWidth();
+        if (width <= 0) return;
+        int center = width / 2 + scrollView.getScrollX();
+        float reach = Math.max(1f, spacing * 1.5f);
+        for (View card : cardViews) {
+            int cardCenter = (card.getLeft() + card.getRight()) / 2;
+            float distance = Math.abs(cardCenter - center) / reach;
+            if (distance > 1f) distance = 1f;
+            float scale = 1f - 0.18f * distance;
+            card.setPivotX(card.getWidth() / 2f);
+            card.setPivotY(card.getHeight() / 2f);
+            card.setScaleX(scale);
+            card.setScaleY(scale);
+            card.setAlpha(1f - 0.45f * distance);
+        }
     }
 
     @Override public Resources getResources() { return resources; }

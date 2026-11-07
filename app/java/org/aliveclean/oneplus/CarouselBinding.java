@@ -11,7 +11,11 @@ import java.util.function.IntFunction;
 public final class CarouselBinding {
     public static View create(Context context,IntFunction<View> cards,int count,int spacing,Runnable changed,IntConsumer settled)throws Exception{
         ClassLoader loader=context.getClassLoader();
-        RecyclerView view=(RecyclerView)loader.loadClass("androidx.recyclerview.widget.COUIRecyclerView").getConstructor(Context.class).newInstance(context);
+        // The ColorOS RecyclerView subclass casts a theme drawable to
+        // StateListDrawable, which fails on non-ColorOS themes. The carousel
+        // behaviour lives in the layout manager, so a plain RecyclerView keeps
+        // the scaling and snap without that dependency.
+        RecyclerView view=(RecyclerView)loader.loadClass("androidx.recyclerview.widget.RecyclerView").getConstructor(Context.class).newInstance(context);
         Object manager=loader.loadClass("com.oplus.wallpapers.business.personalize.ui.WallpaperCarouselLayoutManager")
             .getConstructor(RecyclerView.class,int.class,int.class,boolean.class).newInstance(view,3,spacing,true);
         manager.getClass().getMethod("k0").invoke(manager);

@@ -82,6 +82,10 @@ public class WallpaperManager {
 public class Build {public static class VERSION {public static int SDK_INT=35;}}''',
     'android/util/Log.java': '''package android.util;
 public class Log {public static int w(String tag,String text,Throwable error){return 0;}}''',
+    'org/aliveclean/PlatformSupport.java': '''package org.aliveclean;
+public class PlatformSupport {
+    public static boolean isXiaomiFamily() { return false; }
+}''',
     'org/aliveclean/WallpaperPickerTest.java': '''package org.aliveclean;
 import android.app.*;import android.content.*;import android.os.Build;
 public class WallpaperPickerTest {

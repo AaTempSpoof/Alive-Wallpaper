@@ -24,11 +24,18 @@ final class XiaomiUi extends ContextWrapper {
                 try(InputStream in=c.getAssets().open("xiaomi/ui.apk");FileOutputStream out=new FileOutputStream(part)){
                     if(!part.setReadOnly())throw new IOException("Cannot protect UI code");byte[] b=new byte[65536];for(int n;(n=in.read(b))!=-1;)out.write(b,0,n);out.getFD().sync();
                 }
-                if(!digest.equals(XiaomiPacks.hash(part)))throw new IOException("Xiaomi UI checksum mismatch");
+                if(!digest.equals(hash(part)))throw new IOException("Xiaomi UI checksum mismatch");
                 if(!part.renameTo(file))throw new IOException("Cannot save UI code");
             }finally{if(part.exists())part.delete();}
         }
         return file;
+    }
+    private static String hash(File file)throws Exception{
+        java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+        try(InputStream in=new FileInputStream(file)){byte[] b=new byte[65536];for(int n;(n=in.read(b))!=-1;)digest.update(b,0,n);}
+        StringBuilder text=new StringBuilder();
+        for(byte b:digest.digest())text.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        return text.toString();
     }
     XiaomiUi(Context host)throws Exception {this(host,Context.class.getClassLoader());}
     XiaomiUi(Context host,ClassLoader platform)throws Exception {
@@ -44,8 +51,7 @@ final class XiaomiUi extends ContextWrapper {
         Method attach=app.getDeclaredMethod("attachBaseContext",Context.class);attach.setAccessible(true);attach.invoke(instance,this);
         loader.loadClass("com.android.thememanager.basemodule.context.AppContextManager").getMethod("n7h",Context.class).invoke(null,this);
     }
-    int id(String type,String name){int value=resources.getIdentifier(name,type,"com.android.thememanager");if(value==0)throw new IllegalArgumentException(type+"/"+name);return value;}
-    View find(View root,String name){return root.findViewById(id("id",name));}
+    int id(String type,String name){int value=resources.getIdentifier(name,type,"com.android.thememanager");if(value==0)throw new IllegalArgumentException(type+"/"+name);return value;}    View find(View root,String name){return root.findViewById(id("id",name));}
     View inflate(String name){return LayoutInflater.from(this).inflate(id("layout",name),null,false);}
     static Object call(Object target,String name,Class<?>[] types,Object... values)throws Exception {
         try{return (target instanceof Class?(Class<?>)target:target.getClass()).getMethod(name,types).invoke(target instanceof Class?null:target,values);}
