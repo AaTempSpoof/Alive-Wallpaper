@@ -11,11 +11,7 @@ import java.util.function.IntFunction;
 public final class CarouselBinding {
     public static View create(Context context,IntFunction<View> cards,int count,int spacing,Runnable changed,IntConsumer settled)throws Exception{
         ClassLoader loader=context.getClassLoader();
-        // The ColorOS RecyclerView subclass casts a theme drawable to
-        // StateListDrawable, which fails on non-ColorOS themes. The carousel
-        // behaviour lives in the layout manager, so a plain RecyclerView keeps
-        // the scaling and snap without that dependency.
-        RecyclerView view=(RecyclerView)loader.loadClass("androidx.recyclerview.widget.RecyclerView").getConstructor(Context.class).newInstance(context);
+        RecyclerView view=newRecyclerView(context,loader);
         Object manager=loader.loadClass("com.oplus.wallpapers.business.personalize.ui.WallpaperCarouselLayoutManager")
             .getConstructor(RecyclerView.class,int.class,int.class,boolean.class).newInstance(view,3,spacing,true);
         manager.getClass().getMethod("k0").invoke(manager);
@@ -46,6 +42,22 @@ public final class CarouselBinding {
             if(!initialised[0]&&view.getChildCount()>0){initialised[0]=true;snapNearest(view,manager,settled);}
         });
         return view;
+    }
+    /**
+     * ColorOS devices keep their original RecyclerView subclass, which carries
+     * the theme-driven item decoration. It casts a theme drawable to
+     * StateListDrawable, so on other OEMs the plain RecyclerView is used and the
+     * layout manager alone supplies the scaling and snapping.
+     */
+    private static RecyclerView newRecyclerView(Context context,ClassLoader loader)throws Exception{
+        try{
+            return (RecyclerView)loader.loadClass("androidx.recyclerview.widget.COUIRecyclerView")
+                    .getConstructor(Context.class).newInstance(context);
+        }catch(Exception|LinkageError unavailable){
+            android.util.Log.i("AliveClean","COUIRecyclerView unavailable, using RecyclerView",unavailable);
+            return (RecyclerView)loader.loadClass("androidx.recyclerview.widget.RecyclerView")
+                    .getConstructor(Context.class).newInstance(context);
+        }
     }
     private static void snapNearest(RecyclerView view,Object manager,IntConsumer settled){
         int center=view.getWidth()/2,nearest=-1,distance=Integer.MAX_VALUE;
