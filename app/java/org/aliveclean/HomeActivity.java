@@ -192,7 +192,9 @@ public final class HomeActivity extends Activity {
         @Override public boolean performClick(){super.performClick();return true;}
     }
     private View controls(){
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(20),0,dp(20),0);panel.setBackgroundColor(0xff121417);
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(20),0,dp(20),0);
+        // Keep the page colour; a separate fill made the bottom rows look darker.
+        panel.setBackgroundColor(Color.TRANSPARENT);
         LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setBaselineAligned(false);
         Button lock=wallpaperButton("锁屏壁纸",1),home=wallpaperButton("桌面壁纸",2);row.addView(lock,new LinearLayout.LayoutParams(0,dp(42),1));row.addView(new View(this),new LinearLayout.LayoutParams(dp(10),1));row.addView(home,new LinearLayout.LayoutParams(0,dp(42),1));
         panel.addView(row,new LinearLayout.LayoutParams(-1,dp(42)));
