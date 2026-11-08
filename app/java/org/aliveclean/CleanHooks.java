@@ -8,6 +8,9 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 public final class CleanHooks implements IXposedHookLoadPackage {
     private static boolean ambientHooked;
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p){
+        // One line per hooked process, always, so the in-app status dot can tell
+        // ColorOS apart from "module not loaded". ColorOS branches only log failures.
+        XposedBridge.log("OpenAlive: loaded in "+p.packageName);
         boolean xiaomi=PlatformSupport.isXiaomiFamily();
         if("com.android.systemui".equals(p.packageName)){
             ModuleActivationHook.install();

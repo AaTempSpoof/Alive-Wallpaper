@@ -1,9 +1,9 @@
 {
-  "version": "1.2",
+  "version": "1.3",
   "files": {
-    "Alive壁纸-1.2.apk": "f16f853561b0fc189a3d10188a61553787279704862ab5f2cdee0b27ae62d74e",
-    "SHA256SUMS": "ca1943d0df2df6c41f9cb02b17e0a4a194dfed475f8f7c67cd33f4cecbfa064e",
-    "MD5SUMS": "783bd9f1770af950e7b4a4800a1ac9e1d73fb3a4c00384eb29298192cc641178",
-    "build-report.json": "fc4e72d009bf706e1dd811f3410502c01f34aa764c9837fe0544b490b4f78df1"
+    "Alive壁纸-1.3.apk": "97b9b7c7675a08d2742af9f68bcdf5466b1ccf32bdc2cd5c5e1ba38714ac75ba",
+    "SHA256SUMS": "78e49ab02177d604996af405c6d753e094ce18b4e62c25db45fd83687a7b8460",
+    "MD5SUMS": "f0c05d778f4d8869204913cb6b45e90cb06942d1d86bab4e4038852f93396a89",
+    "build-report.json": "ab2d7104b6e33bdad00c641dd29088e7fd377116e9974368357e7a985fae4c89"
   }
 }
