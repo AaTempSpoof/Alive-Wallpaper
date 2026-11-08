@@ -42,7 +42,7 @@ Alive 壁纸是一个独立的 Android 动态壁纸项目，提供息屏、锁�
 
 ## 下载与说明
 
-- [下载 1.1](https://github.com/AaTempSpoof/Alive-Wallpaper/releases/tag/v1.1)
+- [下载 1.2](https://github.com/AaTempSpoof/Alive-Wallpaper/releases/tag/v1.2)
 - [编译说明](BUILD.md)
 - [发布说明](docs/release-notes.md)
 
