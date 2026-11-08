@@ -209,7 +209,15 @@ public final class HomeActivity extends Activity {
         SharedPreferences applied=getSharedPreferences(SceneOptions.APPLIED,0),draft=getSharedPreferences(SceneOptions.DRAFT,0);
         new SceneOptions(applied).save(draft);
         pendingStyleName=NAMES[selectedCard];
-        draft.edit().putInt("aod",STYLES[selectedCard]).putInt("cosmic",0).putInt("lock",0).putInt("home",6).apply();
+        int style=STYLES[selectedCard];
+        SharedPreferences.Editor edit=draft.edit()
+                .putInt("aod",style).putInt("cosmic",0).putBoolean("home_follow_lock",true);
+        // Cards 0-5 are the six Alive styles: lock uses the same index and the
+        // desktop is that index offset by six, so the card drives all three
+        // modes. Card 6 is the full-screen AOD and keeps the current lock style.
+        // Home styles only exist for indexes 0-3, so 4-5 clamp to the last one.
+        if(style<=5)edit.putInt("lock",style).putInt("home",6+Math.min(style,3));
+        edit.apply();
         // CleanHooks grants AMBIENT_WALLPAPER for this package inside system_server,
         // so the system-UID adapter can bind the ambient wallpaper on HyperOS.
         // ColorOS keeps its original picker flow.
