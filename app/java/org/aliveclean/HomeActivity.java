@@ -37,9 +37,11 @@ public final class HomeActivity extends Activity {
     private String pendingStyleName;
     private Exception lastApplyError;
     private View carousel;private TextView styleTitle;
+    private View lspDot,rootDot;private volatile boolean lspReady,rootReady;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setGravity(Gravity.CENTER_HORIZONTAL);page.setBackgroundColor(BG);setContentView(page);
+        LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setGravity(Gravity.CENTER_HORIZONTAL);page.setBackgroundColor(BG);
+        FrameLayout root=new FrameLayout(this);root.addView(page,new FrameLayout.LayoutParams(-1,-1));root.addView(statusDots(),statusDotsLayout());setContentView(root);
         page.addView(new Space(this),new LinearLayout.LayoutParams(-1,0,1));
         FrameLayout host=new FrameLayout(this);page.addView(host,new LinearLayout.LayoutParams(-1,dp(CARD_HEIGHT_DP)));
         for(int i=0;i<STYLES.length;i++)cards.add(card(i));
@@ -208,10 +210,11 @@ public final class HomeActivity extends Activity {
         new SceneOptions(applied).save(draft);
         pendingStyleName=NAMES[selectedCard];
         draft.edit().putInt("aod",STYLES[selectedCard]).putInt("cosmic",0).putInt("lock",0).putInt("home",6).apply();
-        // HyperOS ignores the picker and keeps its own ImageWallpaper, so Xiaomi
-        // applies through the system-UID adapter. ColorOS keeps its picker flow.
-        if(PlatformSupport.isXiaomiFamily())applyDirectlyOrReport();
-        else openWallpaperPicker();
+        // The wallpaper declares supportsAmbientMode, so HyperOS requires the
+        // signature-level AMBIENT_WALLPAPER permission for a programmatic set and
+        // rejects a root-side setWallpaperComponent. The system picker applies it
+        // through the fromUser path, which is how this has always worked.
+        openWallpaperPicker();
     }
     private boolean applyDirectly(){
         try{
@@ -281,12 +284,14 @@ public final class HomeActivity extends Activity {
             return;
         }
         // Some OEM pickers return RESULT_OK before WallpaperManagerService
-        // has exposed the new component. Recheck once before using the root fallback.
+        // has exposed the new component, so recheck once. The wallpaper declares
+        // supportsAmbientMode, which makes a programmatic set fail the signature
+        // AMBIENT_WALLPAPER check, so there is no root fallback to fall back to.
         new android.os.Handler(getMainLooper()).postDelayed(()->{
             if(isFinishing()||isDestroyed())return;
             if(WallpaperPicker.applied(manager,getWallpaperComponent(),result,pickerResultReliable,previousWallpaperId,previousLockId))
                 commitSelectedStyle();
-            else applyDirectlyOrReport();
+            else Toast.makeText(this,"系统未切换到此壁纸，请重试",Toast.LENGTH_LONG).show();
         },900);
     }
     private void commitSelectedStyle(){
@@ -329,6 +334,51 @@ public final class HomeActivity extends Activity {
     private void updateSelectionUi(){if(styleTitle!=null)styleTitle.setText(NAMES[Math.max(0,Math.min(selectedCard,NAMES.length-1))]);for(int i=0;i<borders.size();i++)borders.get(i).setVisibility(i==selectedCard?View.VISIBLE:View.INVISIBLE);updateTabs();}
     private void updatePreviews(){Rect bounds=new Rect();for(int i=0;i<cards.size();i++){View card=cards.get(i);boolean visible=resumed&&card.isShown()&&card.getGlobalVisibleRect(bounds)&&bounds.width()>dp(12);HomeScenePreview preview=previews.get(i);boolean selected=i==selectedCard;preview.update(visible,selected);}}
     private void allowClockStartup(){if(getSharedPreferences("native_clock_startup",0).getBoolean("allowed",false))return;new Thread(()->{try{RootBridge.allowClockStartup(this);getSharedPreferences("native_clock_startup",0).edit().putBoolean("allowed",true).apply();}catch(Exception error){android.util.Log.w("OpenAliveClock","Clock startup setup unavailable",error);}},"OpenAliveClockStartup").start();}
+    /** Two dots in the top-left corner: LSPosed first, root second. */
+    private FrameLayout.LayoutParams statusDotsLayout(){
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
+        lp.setMargins(dp(14),statusBarHeight()+dp(6),0,0);
+        return lp;
+    }
+    private int statusBarHeight(){
+        int id=getResources().getIdentifier("status_bar_height","dimen","android");
+        return id>0?getResources().getDimensionPixelSize(id):dp(24);
+    }
+    private View statusDots(){
+        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(dp(4),dp(4),dp(4),dp(4));
+        lspDot=statusDot();rootDot=statusDot();
+        row.addView(lspDot,statusDotLayout());row.addView(rootDot,statusDotLayout());
+        row.setOnClickListener(v->Toast.makeText(this,statusSummary(),Toast.LENGTH_LONG).show());
+        refreshStatus();
+        return row;
+    }
+    private View statusDot(){
+        View dot=new View(this);tint(dot,0xff6b7280);return dot;
+    }
+    private LinearLayout.LayoutParams statusDotLayout(){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(9),dp(9));
+        lp.setMarginEnd(dp(7));return lp;
+    }
+    private void refreshStatus(){
+        new Thread(()->{
+            final boolean lsp=ModuleStatus.lspActive(),root=ModuleStatus.rootActive();
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                lspReady=lsp;rootReady=root;
+                tint(lspDot,lsp?0xff34d399:0xffef4444);
+                tint(rootDot,root?0xff34d399:0xffef4444);
+            });
+        },"AliveStatus").start();
+    }
+    private void tint(View dot,int color){
+        if(dot==null)return;
+        GradientDrawable bg=new GradientDrawable();bg.setShape(GradientDrawable.OVAL);bg.setColor(color);
+        dot.setBackground(bg);
+    }
+    private String statusSummary(){
+        return "LSPosed："+(lspReady?"已激活":"未激活")+"\nRoot："+(rootReady?"已授权":"未授权");
+    }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     @Override protected void onResume(){super.onResume();resumed=true;if(carousel!=null)carousel.post(this::updatePreviews);}
     @Override protected void onPause(){resumed=false;for(HomeScenePreview preview:previews)preview.update(false,false);super.onPause();}
