@@ -68,7 +68,15 @@ public final class PlatformApply {
                     lock.invoke(wm,target,WallpaperManager.FLAG_LOCK);
                     lockApplied=true;
                 }catch(Throwable lockFailure){lockApplied=false;}
-                WallpaperInfo applied=wm.getWallpaperInfo();
+                // WallpaperManagerService commits the new component asynchronously:
+                // bindWallpaperComponentLocked runs, but getWallpaperInfo() can
+                // still report the previous wallpaper for a few hundred ms.
+                WallpaperInfo applied=null;
+                for(int attempt=0;attempt<30;attempt++){
+                    applied=wm.getWallpaperInfo();
+                    if(applied!=null&&target.equals(applied.getComponent()))break;
+                    try{Thread.sleep(100);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();break;}
+                }
                 if(applied==null||!target.equals(applied.getComponent()))
                     throw new IllegalStateException("组件未切换: "+(applied==null?"null":applied.getComponent().flattenToShortString()));
                 System.out.println("ALIVE_RESULT "+new JSONObject().put("ok",true).put("component",target.flattenToShortString()).put("lockApplied",lockApplied));
