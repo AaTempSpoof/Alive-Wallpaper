@@ -210,11 +210,11 @@ public final class HomeActivity extends Activity {
         new SceneOptions(applied).save(draft);
         pendingStyleName=NAMES[selectedCard];
         draft.edit().putInt("aod",STYLES[selectedCard]).putInt("cosmic",0).putInt("lock",0).putInt("home",6).apply();
-        // The wallpaper declares supportsAmbientMode, so HyperOS requires the
-        // signature-level AMBIENT_WALLPAPER permission for a programmatic set and
-        // rejects a root-side setWallpaperComponent. The system picker applies it
-        // through the fromUser path, which is how this has always worked.
-        openWallpaperPicker();
+        // CleanHooks grants AMBIENT_WALLPAPER for this package inside system_server,
+        // so the system-UID adapter can bind the ambient wallpaper on HyperOS.
+        // ColorOS keeps its original picker flow.
+        if(PlatformSupport.isXiaomiFamily())applyDirectlyOrReport();
+        else openWallpaperPicker();
     }
     private boolean applyDirectly(){
         try{
@@ -267,11 +267,10 @@ public final class HomeActivity extends Activity {
     }
     private void applyDirectlyOrReport(){
         if(applyDirectly()){commitSelectedStyle();return;}
-        // Never fall back to the OEM picker here: HyperOS clears the live
-        // wallpaper on that path (SET_LIVE_TO_CLEAR), which silently removes
-        // the wallpaper the user already had.
-        if(rootDenied()){requestRoot();return;}
-        Toast.makeText(this,"壁纸应用失败："+lastApplyError,Toast.LENGTH_LONG).show();
+        // Newer HyperOS builds ignore the in-process permission adapter, so a
+        // root set is refused even though the wallpaper declares ambient mode.
+        // The system picker applies through the fromUser path and still binds.
+        openWallpaperPicker();
     }
     private void verifyPickerOrFallback(final int result){
         final WallpaperManager manager=WallpaperManager.getInstance(this);
@@ -284,14 +283,12 @@ public final class HomeActivity extends Activity {
             return;
         }
         // Some OEM pickers return RESULT_OK before WallpaperManagerService
-        // has exposed the new component, so recheck once. The wallpaper declares
-        // supportsAmbientMode, which makes a programmatic set fail the signature
-        // AMBIENT_WALLPAPER check, so there is no root fallback to fall back to.
+        // has exposed the new component, so recheck once before the root fallback.
         new android.os.Handler(getMainLooper()).postDelayed(()->{
             if(isFinishing()||isDestroyed())return;
             if(WallpaperPicker.applied(manager,getWallpaperComponent(),result,pickerResultReliable,previousWallpaperId,previousLockId))
                 commitSelectedStyle();
-            else Toast.makeText(this,"系统未切换到此壁纸，请重试",Toast.LENGTH_LONG).show();
+            else applyDirectlyOrReport();
         },900);
     }
     private void commitSelectedStyle(){
