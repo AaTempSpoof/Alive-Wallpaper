@@ -208,9 +208,8 @@ public final class HomeActivity extends Activity {
         new SceneOptions(applied).save(draft);
         pendingStyleName=NAMES[selectedCard];
         draft.edit().putInt("aod",STYLES[selectedCard]).putInt("cosmic",0).putInt("lock",0).putInt("home",6).apply();
-        // ColorOS keeps its original picker flow. HyperOS clears the live
-        // wallpaper through that same picker (SET_LIVE_TO_CLEAR), so only Xiaomi
-        // uses the root direct path.
+        // HyperOS ignores the picker and keeps its own ImageWallpaper, so Xiaomi
+        // applies through the system-UID adapter. ColorOS keeps its picker flow.
         if(PlatformSupport.isXiaomiFamily())applyDirectlyOrReport();
         else openWallpaperPicker();
     }

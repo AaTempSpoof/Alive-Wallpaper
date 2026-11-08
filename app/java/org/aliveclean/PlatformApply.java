@@ -42,28 +42,36 @@ public final class PlatformApply {
                 WallpaperManager wm=WallpaperManager.getInstance(context);
                 ComponentName target=new ComponentName(args.length>1?args[1]:"org.aliveclean",args.length>2?args[2]:"org.aliveclean.CleanWallpaper");
                 boolean lockApplied=false;
+                boolean xiaomi=PlatformSupport.isXiaomiFamily();
                 // Break the home/lock pairing first, otherwise ColorOS rectifies
                 // a home-only set back to "both" and rejects the lock half because
                 // the app cannot hold signature|preinstalled AMBIENT_WALLPAPER.
-                try{
+                // HyperOS must skip this: a static lock bitmap flips the lock slot
+                // into its pictorial mode and then refuses the live bind.
+                if(!xiaomi)try{
                     android.graphics.Bitmap pixel=android.graphics.Bitmap.createBitmap(1,1,android.graphics.Bitmap.Config.ARGB_8888);
                     wm.setBitmap(pixel,null,false,WallpaperManager.FLAG_LOCK);
                     pixel.recycle();
                 }catch(Throwable pairing){/* keep going; some builds refuse the static lock fallback */}
+                // HyperOS may throw from the first call even though the binder
+                // transaction landed, so always fall through to the explicit
+                // FLAG_SYSTEM variant instead of giving up.
                 try{
                     java.lang.reflect.Method home=WallpaperManager.class.getDeclaredMethod("setWallpaperComponent",ComponentName.class);
                     home.invoke(wm,target);
-                }catch(NoSuchMethodException hidden){
+                }catch(Throwable first){
+                    android.util.Log.w("AlivePlatform","setWallpaperComponent failed, retrying with flags",first);
                     try{
                         java.lang.reflect.Method withFlags=WallpaperManager.class.getDeclaredMethod("setWallpaperComponentWithFlags",ComponentName.class,int.class);
                         withFlags.invoke(wm,target,WallpaperManager.FLAG_SYSTEM);
-                    }catch(Throwable flagsFailure){/* verified below */}
-                }catch(Throwable setFailure){
-                    // HyperOS throws after the binder transaction when it cannot
-                    // reach its own wallpaper controller from a non-app caller.
-                    // Verification below decides whether the set actually landed.
+                    }catch(Throwable flagsFailure){
+                        android.util.Log.w("AlivePlatform","setWallpaperComponentWithFlags failed",flagsFailure);
+                    }
                 }
-                try{
+                // The lock slot may be owned by HyperOS pictorial wallpaper, which
+                // rejects the live bind and can fail the whole transaction. Only
+                // the system slot is required for the wallpaper to show.
+                if(!xiaomi)try{
                     java.lang.reflect.Method lock=WallpaperManager.class.getDeclaredMethod("setWallpaperComponentWithFlags",ComponentName.class,int.class);
                     lock.invoke(wm,target,WallpaperManager.FLAG_LOCK);
                     lockApplied=true;
